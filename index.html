@@ -2775,7 +2775,7 @@ function openCfg(){
   <p class="small" style="margin-top:12px"><label for="examdate"><b>📅 Fecha del examen</b> (para la cuenta atrás de la Crónica):</label></p>
   <input type="date" id="examdate" value="${esc((S.v10&&S.v10.exam)||'2027-02-10')}" style="padding:8px 12px; border-radius:10px; border:1px solid var(--border); background:var(--surface2); color:var(--ink)" onchange="try{ if(/^\\d{4}-\\d{2}-\\d{2}$/.test(this.value)){ S.v10.exam=this.value;save();toast('Fecha guardada'); } }catch(e){}">
   <div class="mrowb"><button class="btn" onclick="closeCfg()">Cerrar</button></div>
-  <p class="small mut" style="margin-top:10px; text-align:center">César el filósofo III · v42 «Memoria» · respuestas de 10 · guías 2026/27 comprobadas · hecho con Fable</p>`;
+  <p class="small mut" style="margin-top:10px; text-align:center">César el filósofo III · v43 «Memoria» · respuestas de 10 · guías 2026/27 comprobadas · hecho con Fable</p>`;
   $('#modalbg').classList.add('on');
 }
 function encState(){ return 'CF1.'+btoa(unescape(encodeURIComponent(JSON.stringify(S)))); }
@@ -6143,7 +6143,7 @@ function m10Paint(){
       ${cuerpo}
       ${todo?`${m.adapta?`<p class="m10ad small"><b>Si preguntan otra cosa:</b> ${esc(m.adapta)}</p>`:''}
         ${m.mas?`<details class="m10mas"><summary>Para subir nota</summary><div class="m10a mas">${m10HTML(m.mas,false)}</div></details>`:''}
-        <div class="m10helps"><button class="chip" id="m10sp" onclick="m10Speak()">Escuchar</button></div>`:''}
+        <div class="m10helps"><button class="chip" id="m10sp" onclick="m10Speak()">${M10SP?'Parar':'Escuchar'}</button>${m10LoopChips()}</div>`:''}
     </div>
     <div class="m10bar-fija" role="group" aria-label="${puntuar?'¿Cómo la llevas?':'Destapar'}">
       ${puntuar? (nueva&&mode==='leer'&&!V.shown&&!V.sim
@@ -6247,19 +6247,95 @@ function m10Listo(){ show('inicio'); }
 function m10Exit(){ const V=M10V; m10Off(); if(!V){ renderEstudio(); return; } const sid=V.single? (m10Find(V.q[0])||{}).sid : null; const then=V.then, got=V.got; M10V=null; if(then){ then(got,true); return; } if(sid) m10Open(sid,V.q[0]); else if(got) m10End(V.sid,V.nRep,V.nNew); else renderEstudio(); }
 
 /* ---------- escuchar (voz del navegador): repaso pasivo, no puntúa ---------- */
-function m10Shh(){ try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} const b=document.getElementById('m10sp'); if(b) b.textContent='Escuchar'; }
+/* Escuchar: M10SP vive mientras suena o espera la siguiente. Parar, cambiar de respuesta o salir lo borra todo */
+let M10SP=null;
+function m10LoopGet(){ try{ const v=localStorage.getItem('m10loop'); return v==='misma'||v==='sigue'? v : ''; }catch(e){ return ''; } }
+function m10LoopSet(k){ const v= m10LoopGet()===k? '' : k; try{ localStorage.setItem('m10loop',v); }catch(e){} m10LoopPaint(); }
+function m10LoopChips(){ const v=m10LoopGet(); return [['m10rp','misma','Repetir esta'],['m10sg','sigue','Seguir con la siguiente']].map(([i,k,t])=>`<button class="chip${v===k?' on':''}" id="${i}" aria-pressed="${v===k}" onclick="m10LoopSet('${k}')">${t}</button>`).join(''); }
+function m10LoopPaint(){ const v=m10LoopGet(); [['m10rp','misma'],['m10sg','sigue']].forEach(([i,k])=>{ const b=document.getElementById(i); if(b){ b.classList.toggle('on',v===k); b.setAttribute('aria-pressed',v===k?'true':'false'); } }); }
+function m10SpLabel(){ const b=document.getElementById('m10sp'); if(b) b.textContent= M10SP? 'Parar' : 'Escuchar'; }
+function m10Shh(){ const sp=M10SP; M10SP=null; try{ if(sp&&sp.t) clearTimeout(sp.t); }catch(e){} try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} m10WakeOff(); m10SpLabel(); }
 function m10Speak(){
-  const V=M10V; if(!V) return;
+  if(!M10V) return;
+  if(M10SP){ m10Shh(); return; }
   try{
     if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){ toast('Este navegador no tiene voz'); return; }
-    if(speechSynthesis.speaking){ m10Shh(); return; }
-    const f=m10Find(V.q[V.i]); if(!f) return;
-    const txt=m10Paras(f.m.md).map(p=>p.replace(/\*\*/g,'')).join('\n\n');
-    const u=new SpeechSynthesisUtterance(txt); try{ const vs=speechSynthesis.getVoices(), v=vs.find(x=>/^es[-_]MX/i.test(x.lang))||vs.find(x=>/^es[-_](US|419)/i.test(x.lang))||vs.find(x=>/^es/i.test(x.lang)); if(v){ u.voice=v; u.lang=v.lang; } else u.lang='es-MX'; }catch(e){ u.lang='es-MX'; }; u.rate=.95;
+    if(speechSynthesis.speaking) speechSynthesis.cancel();
+    M10SP={t:0}; m10SayNow();
+  }catch(e){ M10SP=null; m10SpLabel(); toast('No se pudo leer en voz alta'); }
+}
+/* guion de la respuesta para retener: pregunta, 4 s para pensar la clave, la clave, el punto con la clave marcada, la clave otra vez.
+   Al final las 5 claves en orden. Una frase por locución: así no se corta en voces de Chrome y caben las pausas */
+function m10SpScript(md){
+  const S=[], P=ms=>S.push({p:ms}), T=(t,r)=>{ t=String(t||'').replace(/\s+/g,' ').trim(); if(t) S.push({t,r:r||.95}); };
+  const claves=[];
+  m10Paras(md).forEach((par,i)=>{
+    const mq=par.match(/^\s*(¿[^?]*\?)\s*([\s\S]*)$/), q=mq? mq[1] : '', body=mq? mq[2] : par;
+    const mk=body.match(/\*\*([^*]+)\*\*/), k=mk? mk[1].trim() : '';
+    if(k) claves.push(k);
+    if(i) P(2000);
+    if(q){ T(q); if(k){ P(4000); T(k,.85); P(800); } else P(600); }
+    body.split(/(?<=[.!?…»])\s+(?=[¿¡«A-ZÁÉÍÓÚÑ0-9])/).forEach((fr,j)=>{
+      if(j) P(600);
+      const m=fr.match(/^([\s\S]*?)\*\*([^*]+)\*\*([\s\S]*)$/);
+      if(!m){ T(fr.replace(/\*\*/g,'')); return; }
+      if(m[1].trim()) T(m[1]); P(500); T(m[2],.85); T(m[3].replace(/\*\*/g,'').replace(/^[\s.,:;]+/,''));
+    });
+    if(k){ P(1500); T(k,.85); }
+  });
+  if(claves.length){ P(2000); T('Las cinco claves.'); claves.forEach(k=>{ P(800); T(k,.85); }); }
+  return S;
+}
+/* pantalla encendida mientras suena, si el navegador deja */
+let M10WL=null;
+function m10WakeOn(){ try{ if(!M10WL&&navigator.wakeLock&&document.visibilityState==='visible') navigator.wakeLock.request('screen').then(l=>{ if(!M10SP){ try{ l.release(); }catch(e){} return; } M10WL=l; l.addEventListener('release',()=>{ if(M10WL===l) M10WL=null; }); }).catch(()=>{}); }catch(e){} }
+function m10WakeOff(){ const l=M10WL; M10WL=null; try{ if(l) l.release(); }catch(e){} }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&M10SP) m10WakeOn(); });
+/* lee la respuesta abierta. Al acabar: otra vez la misma, la siguiente o se calla, según lo elegido */
+function m10SayNow(){
+  const V=M10V, sp=M10SP; if(!V||!sp) return;
+  const f=m10Find(V.q[V.i]); if(!f){ m10Shh(); return; }
+  sp.seg=m10SpScript(f.m.md); sp.k=0; m10WakeOn(); m10Step(sp); m10SpLabel();
+}
+function m10Step(sp){
+  if(M10SP!==sp) return;
+  try{ if(sp.t) clearTimeout(sp.t); }catch(e){} sp.t=0;
+  if(sp.k>=sp.seg.length){ m10SpDone(sp); return; }
+  const g=sp.seg[sp.k++];
+  if(g.p){ sp.t=setTimeout(()=>m10Step(sp),g.p); return; }
+  try{
+    const txt=g.t;
+    const u=new SpeechSynthesisUtterance(txt); try{ const vs=speechSynthesis.getVoices(), v=vs.find(x=>/^es[-_]MX/i.test(x.lang))||vs.find(x=>/^es[-_](US|419)/i.test(x.lang))||vs.find(x=>/^es/i.test(x.lang)); if(v){ u.voice=v; u.lang=v.lang; } else u.lang='es-MX'; }catch(e){ u.lang='es-MX'; }; 
     const v=(speechSynthesis.getVoices()||[]).find(x=>/^es[-_]ES/i.test(x.lang))||(speechSynthesis.getVoices()||[]).find(x=>/^es/i.test(x.lang)); if(v) u.voice=v;
-    u.onend=u.onerror=()=>{ const b=document.getElementById('m10sp'); if(b) b.textContent='Escuchar'; };
-    speechSynthesis.speak(u); const b=document.getElementById('m10sp'); if(b) b.textContent='Parar';
-  }catch(e){ toast('No se pudo leer en voz alta'); }
+    u.rate=g.r;
+    let ya=false; const sig=()=>{ if(ya) return; ya=true; if(M10SP===sp) m10Step(sp); };
+    u.onend=u.onerror=sig;
+    /* algunos móviles no avisan al acabar: si tarda mucho más de lo normal, sigue */
+    sp.t=setTimeout(sig, 6000+txt.split(/\s+/).length*900);
+    speechSynthesis.speak(u);
+  }catch(e){ M10SP=null; m10WakeOff(); m10SpLabel(); toast('No se pudo leer en voz alta'); }
+}
+function m10SpDone(sp){
+  const k=m10LoopGet();
+  if(k==='misma'){ sp.t=setTimeout(()=>{ if(M10SP===sp) m10SayNow(); },2500); return; }
+  if(k==='sigue'){ sp.t=setTimeout(()=>{ if(M10SP===sp) m10SpNext(); },2500); return; }
+  M10SP=null; m10WakeOff(); m10SpLabel();
+}
+/* Seguir con la siguiente: abierta desde la lista pasa a la que sigue en esa lista, en un repaso a la que sigue en la cola, sin puntuar */
+function m10SpNext(){
+  const V=M10V, sp=M10SP; if(!V||!sp) return;
+  if(V.single){
+    const f=m10Find(V.q[0]); if(!f){ m10Shh(); return; }
+    const L=m10Sorted(f.sid), k=L.findIndex(m=>m.id===V.q[0]), n=k>=0? L[k+1] : null;
+    if(!n){ M10SP=null; m10SpLabel(); toast('Ya no hay más respuestas en esta asignatura'); return; }
+    m10Start(f.sid,99,n.id);
+  } else {
+    if(V.i+1>=V.q.length){ M10SP=null; m10SpLabel(); return; }
+    m10ClockStop(); V.i++; V.shown=false; V.open={}; V.hilo=false; try{ V.tp=performance.now(); }catch(e){}
+  }
+  if(!M10V||M10SP!==sp) return;
+  M10V.mode='leer'; m10Paint(); try{ window.scrollTo(0,0); }catch(e){}
+  m10SayNow();
 }
 /* ---------- a mano con reloj: la app no comprueba nada, solo cuenta el tiempo ---------- */
 let M10CK=null;
