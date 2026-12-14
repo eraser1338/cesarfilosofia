@@ -2775,7 +2775,7 @@ function openCfg(){
   <p class="small" style="margin-top:12px"><label for="examdate"><b>📅 Fecha del examen</b> (para la cuenta atrás de la Crónica):</label></p>
   <input type="date" id="examdate" value="${esc((S.v10&&S.v10.exam)||'2027-02-10')}" style="padding:8px 12px; border-radius:10px; border:1px solid var(--border); background:var(--surface2); color:var(--ink)" onchange="try{ if(/^\\d{4}-\\d{2}-\\d{2}$/.test(this.value)){ S.v10.exam=this.value;save();toast('Fecha guardada'); } }catch(e){}">
   <div class="mrowb"><button class="btn" onclick="closeCfg()">Cerrar</button></div>
-  <p class="small mut" style="margin-top:10px; text-align:center">César el filósofo III · v43 «Memoria» · respuestas de 10 · guías 2026/27 comprobadas · hecho con Fable</p>`;
+  <p class="small mut" style="margin-top:10px; text-align:center">César el filósofo III · v44 «Memoria» · respuestas de 10 · guías 2026/27 comprobadas · hecho con Fable</p>`;
   $('#modalbg').classList.add('on');
 }
 function encState(){ return 'CF1.'+btoa(unescape(encodeURIComponent(JSON.stringify(S)))); }
@@ -6264,28 +6264,8 @@ function m10Speak(){
     M10SP={t:0}; m10SayNow();
   }catch(e){ M10SP=null; m10SpLabel(); toast('No se pudo leer en voz alta'); }
 }
-/* guion de la respuesta para retener: pregunta, 4 s para pensar la clave, la clave, el punto con la clave marcada, la clave otra vez.
-   Al final las 5 claves en orden. Una frase por locución: así no se corta en voces de Chrome y caben las pausas */
-function m10SpScript(md){
-  const S=[], P=ms=>S.push({p:ms}), T=(t,r)=>{ t=String(t||'').replace(/\s+/g,' ').trim(); if(t) S.push({t,r:r||.95}); };
-  const claves=[];
-  m10Paras(md).forEach((par,i)=>{
-    const mq=par.match(/^\s*(¿[^?]*\?)\s*([\s\S]*)$/), q=mq? mq[1] : '', body=mq? mq[2] : par;
-    const mk=body.match(/\*\*([^*]+)\*\*/), k=mk? mk[1].trim() : '';
-    if(k) claves.push(k);
-    if(i) P(2000);
-    if(q){ T(q); if(k){ P(4000); T(k,.85); P(800); } else P(600); }
-    body.split(/(?<=[.!?…»])\s+(?=[¿¡«A-ZÁÉÍÓÚÑ0-9])/).forEach((fr,j)=>{
-      if(j) P(600);
-      const m=fr.match(/^([\s\S]*?)\*\*([^*]+)\*\*([\s\S]*)$/);
-      if(!m){ T(fr.replace(/\*\*/g,'')); return; }
-      if(m[1].trim()) T(m[1]); P(500); T(m[2],.85); T(m[3].replace(/\*\*/g,'').replace(/^[\s.,:;]+/,''));
-    });
-    if(k){ P(1500); T(k,.85); }
-  });
-  if(claves.length){ P(2000); T('Las cinco claves.'); claves.forEach(k=>{ P(800); T(k,.85); }); }
-  return S;
-}
+/* la respuesta se lee corrida, igual que antes */
+function m10SpScript(md){ return [{t:m10Paras(md).map(p=>p.replace(/\*\*/g,'')).join('\n\n'),r:.95}]; }
 /* pantalla encendida mientras suena, si el navegador deja */
 let M10WL=null;
 function m10WakeOn(){ try{ if(!M10WL&&navigator.wakeLock&&document.visibilityState==='visible') navigator.wakeLock.request('screen').then(l=>{ if(!M10SP){ try{ l.release(); }catch(e){} return; } M10WL=l; l.addEventListener('release',()=>{ if(M10WL===l) M10WL=null; }); }).catch(()=>{}); }catch(e){} }
@@ -6317,8 +6297,8 @@ function m10Step(sp){
 }
 function m10SpDone(sp){
   const k=m10LoopGet();
-  if(k==='misma'){ sp.t=setTimeout(()=>{ if(M10SP===sp) m10SayNow(); },2500); return; }
-  if(k==='sigue'){ sp.t=setTimeout(()=>{ if(M10SP===sp) m10SpNext(); },2500); return; }
+  if(k==='misma'){ sp.t=setTimeout(()=>{ if(M10SP===sp) m10SayNow(); },1000); return; }
+  if(k==='sigue'){ sp.t=setTimeout(()=>{ if(M10SP===sp) m10SpNext(); },1000); return; }
   M10SP=null; m10WakeOff(); m10SpLabel();
 }
 /* Seguir con la siguiente: abierta desde la lista pasa a la que sigue en esa lista, en un repaso a la que sigue en la cola, sin puntuar */
